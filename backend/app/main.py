@@ -5,14 +5,25 @@
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.config import settings
+from app.demo_capture import seed_demo_capture
 from app.routers import ROUTERS
 from app.store import store
 
-app = FastAPI(title="野生动物追踪与研究系统", version="1.0.0")
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """装入采集时刻迁移的演示数据，打开工作台即可看到两种读法。"""
+    seed_demo_capture()
+    yield
+
+
+app = FastAPI(title="野生动物追踪与研究系统", version="1.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,

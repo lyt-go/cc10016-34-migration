@@ -77,5 +77,44 @@ npm run dev
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
 
+## 位置采集时刻迁移
+
+位置记录原先只有日期字符串（如 `2026-09-01`），现在要兼容带时区的采集时刻。
+迁移期两种记录并行存在，读法可以在 `legacy`（旧）和 `compat`（新）之间切换。
+
+| 位置 | 职责 |
+| --- | --- |
+| `backend/app/services/capture_time.py` | 解析日期/带时区时刻，签发**采集时刻兼容凭据** |
+| `backend/app/services/location_ledger.py` | 采集台账：幂等登记、读法视图、补传归并 |
+| `backend/app/services/migration_verify.py` | 迁徙验证：精确片段 vs 日级佐证 |
+| `backend/app/routers/capture_time.py` | `/api/capture-time/*` 接口 |
+| `frontend/src/views/CaptureTimeVerify.vue` | 验证工作台（侧栏「采集时刻迁移验证」） |
+
+核心口径：
+
+- 旧记录只有日期时，`instant_utc` 恒为 `null`、`time_of_day_known=false`，
+  绝不把当天 00:00 当作一次精确采集（凭据里 `assumed_midnight` 固定为 `false`）。
+- 新上报必须带时区（`+08:00` / `Z` 等），否则返回 `timezone_required`。
+- 同一设备 + 同一 UTC 瞬间 + 同一坐标的重复上报，在**登记层**就归并为一个
+  「实际采集事件」；兼容读法不会把并发重试各当成一个点。
+- 精确片段只收带时区时刻的点，按 UTC 先后排序、按片段计长；只有日期的点进入
+  `date_only_corroboration`，并给出补传/接办建议。
+- `legacy` 读法只是视图：已登记的新定位不会删除，而是标记
+  `retained_under_legacy` / `retained_new_event_keys`。
+- `migration_track.记录时段` 等旧日期文本原样保留，已签认的路线按旧读法可回查。
+
+常用接口：
+
+```bash
+# 预览一个时刻文本的兼容凭据
+curl 'http://127.0.0.1:8000/api/capture-time/preview?raw=2026-09-01T09:30:00%2B08:00'
+# 设备上报（同一 batch_id 重试只登记一次）
+curl -X POST http://127.0.0.1:8000/api/capture-time/reports \
+  -H 'content-type: application/json' \
+  -d '{"batch_id":"U1","reports":[{"device_code":"LOCA-0001","capture_time":"2026-09-01T09:30:00+08:00","coordinates":"30.2,104.2"}]}'
+# 迁徙验证（同时给两种读法视图）
+curl 'http://127.0.0.1:8000/api/capture-time/verify?track_individual=LOCA-0001&read_mode=compat'
+```
+
 领域：应用开发
 子方向：web前端/全栈开发

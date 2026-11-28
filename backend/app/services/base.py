@@ -6,6 +6,10 @@ from typing import Any
 from app.store import store
 
 
+class EntryValidationError(ValueError):
+    """登记值不满足业务口径；路由层转成 ok=False 的可读提示，而不是抛出 500。"""
+
+
 class BaseModuleService:
     MODULE = ""
     ENTITY = ""
